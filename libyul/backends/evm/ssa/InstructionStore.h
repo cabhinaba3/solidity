@@ -361,20 +361,22 @@ public:
 		m_literalDedup.emplace(std::move(_value), _target);
 	}
 
-	/// Flips _target to Nop. Caller must ensure _target produces no observable value (e.g., an Upsilon, or a void Call).
+	/// Flips _target to Nop, together with its Projections if it has several outputs.
+	/// Caller must ensure that no output of _target is observed (e.g., an Upsilon, a void Call, or dead code).
 	void replaceWithNop(InstId const _target)
 	{
 		yulAssert(_target.hasValue());
-		auto& instruction = inst(_target);
-		yulAssert(!instruction.isMemoryGuard(), "replaceWithNop must not morph a MemoryGuard slot");
-		yulAssert(
-			numTrailingProjections(_target) == 0,
-			"replaceWithNop must not morph a multi-return producer slot"
-		);
-		dropDedupIfConst(instruction);
-		instruction.opcode = InstOpcode::Nop;
-		instruction.inputs.clear();
-		instruction.payload.reset();
+		yulAssert(!inst(_target).isProjection(), "replaceWithNop must not morph a Projection, morph its producer instead");
+		// counted up front, a Nop no longer has Projections
+		std::uint32_t const numProjections = numTrailingProjections(_target);
+		for (std::uint32_t offset = 0; offset <= numProjections; ++offset)
+		{
+			auto& instruction = inst(InstId{_target.value + offset});
+			dropDedupIfConst(instruction);
+			instruction.opcode = InstOpcode::Nop;
+			instruction.inputs.clear();
+			instruction.payload.reset();
+		}
 	}
 
 	/// Flips _target to Upsilon writing _value from _block to _phi
@@ -419,10 +421,9 @@ public:
 			!instruction.isProjection(),
 			"illegal call of tombstone(_id) on a Projection, tombstone the producer instead"
 		);
-		std::uint32_t const trailingCount = numTrailingProjections(_id);
 		dropDedupIfConst(instruction);
-		// tombstone this inst and all trailing projections
-		m_insts.deallocate(_id.value, trailingCount + 1u);
+		// the run holds this inst and all trailing projections, also once they have become Nops
+		m_insts.deallocate(_id.value, m_insts.runLength(_id.value));
 	}
 
 private:

@@ -166,6 +166,14 @@ public:
 		linkIntoBin(mergedStart, mergedLength);
 	}
 
+	/// Length of the allocated run that starts at `_start`
+	Length runLength(Index const _start) const
+	{
+		yulAssert(hasHeader(_start), "runLength: no header at start index");
+		yulAssert(!m_headers[_start].isFree, "runLength: block is free");
+		return m_headers[_start].length;
+	}
+
 	T& operator[](Index const _i) { return m_data[_i]; }
 	T const& operator[](Index const _i) const { return m_data[_i]; }
 
